@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>香港靈感 3D 巴士模擬器（原創簡化版）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { overflow: hidden; background: #87CEEB; font-family: system-ui, sans-serif; }
+    #info {
+      position: absolute; top: 12px; left: 12px;
+      background: rgba(0,0,0,0.7); color: white;
+      padding: 10px 14px; border-radius: 8px;
+      font-size: 14px; line-height: 1.5; z-index: 10;
+      max-width: 280px;
+    }
+    #info kbd {
+      background: #333; padding: 2px 6px; border-radius: 4px;
+      font-family: monospace;
+    }
+    #speed {
+      position: absolute; bottom: 20px; right: 20px;
+      background: rgba(0,0,0,0.75); color: #0f0;
+      padding: 8px 16px; border-radius: 8px;
+      font-size: 22px; font-weight: bold; z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div id="info">
+    <b>香港靈感 3D 巴士模擬器</b><br>
+    這是原創簡化版，非任何現有遊戲複製<br><br>
+    <kbd>W</kbd> / <kbd>↑</kbd> 加速<br>
+    <kbd>S</kbd> / <kbd>↓</kbd> 煞車 / 倒車<br>
+    <kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd> 轉向<br>
+    靠近黃色巴士站會有提示
+  </div>
+  <div id="speed">0 km/h</div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // ===== 基本場景 =====
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87CEEB);
+    scene.fog = new THREE.Fog(0x87CEEB, 80, 280);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    // 燈光
+    const ambient = new THREE.AmbientLight(0xffffff, 0.55);
+    scene.add(ambient);
+    const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+    sun.position.set(60, 100, 40);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -120;
+    sun.shadow.camera.right = 120;
+    sun.shadow.camera.top = 120;
+    sun.shadow.camera.bottom = -120;
+    scene.add(sun);
+
+    // ===== 地面與海 =====
+    const groundGeo = new THREE.PlaneGeometry(400, 400);
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x3a7d44 });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // 海港（簡化維港概念）
+    const seaGeo = new THREE.PlaneGeometry(400, 120);
+    const seaMat = new THREE.MeshStandardMaterial({ color: 0x1e90ff, roughness: 0.3 });
+    const sea = new THREE.Mesh(seaGeo, seaMat);
+    sea.rotation.x = -Math.PI / 2;
+    sea.position.set(0, 0.05, -140);
+    scene.add(sea);
+
+    // ===== 道路系統（簡化香港主要道路感覺）=====
+    function createRoad(x, z, width, length, rotation = 0) {
+      const geo = new THREE.PlaneGeometry(width, length);
+      const mat = new THREE.MeshStandardMaterial({ color: 0x333333 });
+      const road = new THREE.Mesh(geo, mat);
+      road.rotation.x = -Math.PI / 2;
+      road.rotation.z = rotation;
+      road.position.set(x, 0.1, z);
+      road.receiveShadow = true;
+      scene.add(road);
+
+      // 黃線
+      const lineGeo = new THREE.PlaneGeometry(0.25, length * 0.9);
+      const lineMat = new THREE.MeshBasicMaterial({ color: 0xffcc00 });
+      const line = new THREE.Mesh(lineGeo, lineMat);
+      line.rotation.x = -Math.PI / 2;
+      line.rotation.z = rotation;
+      line.position.set(x, 0.12, z);
+      scene.add(line);
+    }
+
+    // 主要道路
+    createRoad(0, 0, 14, 280);          // 南北主幹道
+    createRoad(0, 40, 180, 12, Math.PI/2); // 東西幹道
+    createRoad(-60, -20, 12, 100);      // 側路
+    createRoad(70, 10, 12, 120);        // 側路
+    createRoad(0, -80, 100, 12, Math.PI/2);
+
+    // ===== 簡單建築物（香港風格高樓感覺）=====
+    function createBuilding(x, z, w, h, d, color) {
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const mat = new THREE.MeshStandardMaterial({ color });
+      const b = new THREE.Mesh(geo, mat);
+      b.position.set(x, h/2, z);
+      b.castShadow = true;
+      b.receiveShadow = true;
+      scene.add(b);
+    }
+
+    // 港島側（南邊）
+    createBuilding(-40, 50, 18, 35, 18, 0xcccccc);
+    createBuilding(-15, 55, 14, 48, 14, 0xaaddff);
+    createBuilding(20, 48, 20, 42, 16, 0xeeeeee);
+    createBuilding(50, 52, 16, 55, 16, 0x88aacc);
+    createBuilding(-70, 30, 22, 28, 20, 0xdddddd);
+
+    // 九龍側（北邊靠近海）
+    createBuilding(-50, -50, 25, 40, 20, 0x99aacc);
+    createBuilding(-20, -55, 18, 60, 18, 0xbbccdd);
+    createBuilding(15, -48, 22, 45, 18, 0xaabbcc);
+    createBuilding(55, -52, 20, 50, 20, 0x8899aa);
+    createBuilding(90, -40, 16, 35, 16, 0xccddee);
+
+    // ===== 巴士站 =====
+    const busStops = [];
+    function createBusStop(x, z) {
+      // 站牌
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.15, 0.15, 3.5),
+        new THREE.MeshStandardMaterial({ color: 0x222222 })
+      );
+      pole.position.set(x, 1.75, z);
+      scene.add(pole);
+
+      const sign = new THREE.Mesh(
+        new THREE.BoxGeometry(1.8, 1.2, 0.1),
+        new THREE.MeshStandardMaterial({ color: 0xffcc00 })
+      );
+      sign.position.set(x, 3.2, z);
+      scene.add(sign);
+
+      // 候車亭
+      const shelter = new THREE.Mesh(
+        new THREE.BoxGeometry(4, 0.15, 2.5),
+        new THREE.MeshStandardMaterial({ color: 0x555555 })
+      );
+      shelter.position.set(x + 2.5, 2.8, z);
+      scene.add(shelter);
+
+      busStops.push({ x, z, mesh: sign });
+    }
+
+    createBusStop(-8, 30);
+    createBusStop(8, -25);
+    createBusStop(-55, 5);
+    createBusStop(65, 25);
+    createBusStop(0, -90);
+
+    // ===== 巴士本體 =====
+    const bus = new THREE.Group();
+
+    // 車身
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 2.8, 9),
+      new THREE.MeshStandardMaterial({ color: 0xe60012 }) // 紅色巴士
+    );
+    body.position.y = 1.6;
+    body.castShadow = true;
+    bus.add(body);
+
+    // 上層（雙層感覺）
+    const upper = new THREE.Mesh(
+      new THREE.BoxGeometry(2.5, 1.4, 7.5),
+      new THREE.MeshStandardMaterial({ color: 0xe60012 })
+    );
+    upper.position.set(0, 3.5, -0.3);
+    upper.castShadow = true;
+    bus.add(upper);
+
+    // 窗戶
+    const windowMat = new THREE.MeshStandardMaterial({ color: 0x88ccff, transparent: true, opacity: 0.7 });
+    for (let i = -3; i <= 3; i++) {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 1.1), windowMat);
+      w.position.set(1.31, 2.0, i * 1.3);
+      bus.add(w);
+      const w2 = w.clone();
+      w2.position.x = -1.31;
+      bus.add(w2);
+    }
+
+    // 輪子
+    const wheelGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.4, 16);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+    const wheelPositions = [
+      [1.3, 0.55, 2.8], [-1.3, 0.55, 2.8],
+      [1.3, 0.55, -2.8], [-1.3, 0.55, -2.8]
+    ];
+    wheelPositions.forEach(pos => {
+      const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(...pos);
+      bus.add(wheel);
+    });
+
+    bus.position.set(0, 0, 20);
+    scene.add(bus);
+
+    // ===== 控制 =====
+    const keys = {};
+    window.addEventListener('keydown', e => keys[e.code] = true);
+    window.addEventListener('keyup', e => keys[e.code] = false);
+
+    let speed = 0;
+    let angle = 0;
+    const maxSpeed = 0.45;
+    const accel = 0.008;
+    const friction = 0.985;
+    const turnSpeed = 0.025;
+
+    const speedDisplay = document.getElementById('speed');
+
+    // 相機跟隨
+    const cameraOffset = new THREE.Vector3(0, 8, 14);
+
+    function updateCamera() {
+      const offset = cameraOffset.clone().applyAxisAngle(new THREE.Vector3(0,1,0), angle);
+      camera.position.copy(bus.position).add(offset);
+      camera.lookAt(bus.position.x, bus.position.y + 2, bus.position.z);
+    }
+
+    // 檢查靠近巴士站
+    function checkBusStops() {
+      for (const stop of busStops) {
+        const dx = bus.position.x - stop.x;
+        const dz = bus.position.z - stop.z;
+        const dist = Math.sqrt(dx*dx + dz*dz);
+        if (dist < 6) {
+          stop.mesh.material.color.setHex(0x00ff00); // 變綠提示
+        } else {
+          stop.mesh.material.color.setHex(0xffcc00);
+        }
+      }
+    }
+
+    // ===== 動畫迴圈 =====
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // 輸入
+      if (keys['KeyW'] || keys['ArrowUp']) {
+        speed += accel;
+      }
+      if (keys['KeyS'] || keys['ArrowDown']) {
+        speed -= accel * 1.2;
+      }
+      if ((keys['KeyA'] || keys['ArrowLeft']) && Math.abs(speed) > 0.02) {
+        angle += turnSpeed * Math.sign(speed);
+      }
+      if ((keys['KeyD'] || keys['ArrowRight']) && Math.abs(speed) > 0.02) {
+        angle -= turnSpeed * Math.sign(speed);
+      }
+
+      // 摩擦力與限制
+      speed *= friction;
+      if (Math.abs(speed) < 0.002) speed = 0;
+      speed = Math.max(Math.min(speed, maxSpeed), -maxSpeed * 0.4);
+
+      // 移動
+      bus.position.x += Math.sin(angle) * speed;
+      bus.position.z += Math.cos(angle) * speed;
+      bus.rotation.y = angle;
+
+      // 簡單邊界
+      bus.position.x = Math.max(-180, Math.min(180, bus.position.x));
+      bus.position.z = Math.max(-180, Math.min(180, bus.position.z));
+
+      updateCamera();
+      checkBusStops();
+
+      // 速度顯示（大概換算）
+      const kmh = Math.abs(speed) * 80;
+      speedDisplay.textContent = Math.round(kmh) + ' km/h';
+
+      renderer.render(scene, camera);
+    }
+
+    // 視窗調整
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    updateCamera();
+    animate();
+  </script>
+</body>
+</html>
